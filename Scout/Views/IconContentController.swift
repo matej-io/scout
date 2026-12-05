@@ -176,7 +176,7 @@ final class IconContentController: NSViewController, BrowserContent, NSCollectio
         if let editor = field.currentEditor() {
             let ext = (item.name as NSString).pathExtension
             let length = (item.name as NSString).length
-            editor.selectedRange = NSRange(location: 0, length: ext.isEmpty || item.isDirectory ? length : length - ext.count - 1)
+            editor.selectedRange = NSRange(location: 0, length: ext.isEmpty || item.isDirectory ? length : length - (ext as NSString).length - 1)
         }
     }
 
@@ -197,9 +197,10 @@ final class IconContentController: NSViewController, BrowserContent, NSCollectio
     func controlTextDidEndEditing(_ obj: Notification) {
         guard let field = obj.object as? NSTextField else { return }
         let current = editing
+        let newName = field.stringValue
         editing = nil
         finishEditing(field)
-        if let current { pane?.rename(current.item, to: field.stringValue) }
+        if let current { pane?.rename(current.item, to: newName) }
         pane?.nameEditingEnded()
     }
 
@@ -361,7 +362,8 @@ final class IconItem: NSCollectionViewItem {
     private var isEditingName = false
 
     override func loadView() {
-        let root = FlippedView()
+        let root = IconItemView()
+        root.nameField = label
         iconBackground.wantsLayer = true
         iconBackground.layer?.cornerRadius = 6
         icon.imageScaling = .scaleProportionallyUpOrDown
@@ -522,7 +524,15 @@ final class IconItem: NSCollectionViewItem {
     }
 }
 
-final class FlippedView: NSView {
+private final class IconItemView: NSView {
+    weak var nameField: NSTextField?
+
+    // Let the collection track clicks on the whole item until the name editor is active.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit === nameField && nameField?.isEditable == false ? self : hit
+    }
+
     override var isFlipped: Bool { true }
 }
 

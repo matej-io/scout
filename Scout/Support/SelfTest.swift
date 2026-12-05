@@ -143,11 +143,13 @@ enum SelfTest {
             return (bytes, files)
         }
         func click(_ window: NSWindow, at point: NSPoint) {
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let e = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                           windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
-                window.sendEvent(e)
+            func event(_ type: NSEvent.EventType) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
             }
+            // AppKit may track the mouse synchronously while dispatching mouseDown.
+            NSApp.postEvent(event(.leftMouseUp), atStart: true)
+            window.sendEvent(event(.leftMouseDown))
         }
 
         at(1.0) {
@@ -191,9 +193,29 @@ enum SelfTest {
                             at(1.2) {
                                 check("new folder name editable (icons)", left.content.isEditingName && (window.firstResponder as? NSTextView)?.isFieldEditor == true,
                                       "first responder \(String(describing: window.firstResponder))")
+                                (window.firstResponder as? NSTextView)?.insertText("icon rename", replacementRange: NSRange(location: NSNotFound, length: 0))
                                 window.makeFirstResponder(left.content.focusView)
-                                left.setViewMode(.list)
-                                copyTest(controller: controller)
+                                at(1.0) {
+                                    check("typed icon name applied", FileManager.default.fileExists(atPath: dir.appendingPathComponent("icon rename").path))
+                                    guard let grid = left.content.focusView as? NSCollectionView,
+                                          let label = grid.visibleItems().compactMap({ $0 as? IconItem }).first(where: { $0.label.stringValue == "renamed folder" })?.label else {
+                                        check("icon label visible", false)
+                                        NSApp.terminate(nil)
+                                        return
+                                    }
+                                    let point = label.convert(NSPoint(x: label.bounds.midX, y: label.bounds.midY), to: nil)
+                                    click(window, at: point)
+                                    at(NSEvent.doubleClickInterval + 0.2) {
+                                        check("click on icon name selects", left.selectedItems.first?.name == "renamed folder" && !left.content.isEditingName)
+                                        click(window, at: point)
+                                        at(NSEvent.doubleClickInterval + 0.2) {
+                                            check("second click on icon name edits", left.content.isEditingName && label.currentEditor() != nil)
+                                            window.makeFirstResponder(left.content.focusView)
+                                            left.setViewMode(.list)
+                                            copyTest(controller: controller)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
