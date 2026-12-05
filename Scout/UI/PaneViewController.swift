@@ -838,7 +838,16 @@ final class PaneViewController: NSViewController, NSMenuDelegate {
 
     @objc func newFolder(_ sender: Any?) {
         guard let folder = targetFolder else { NSSound.beep(); return }
-        FileOps.newFolder(in: folder) { [weak self] result in
+        FileOps.newFolder(in: folder, completion: creationCompletion(in: folder, action: "New Folder"))
+    }
+
+    @objc func newFile(_ sender: Any?) {
+        guard let folder = targetFolder else { NSSound.beep(); return }
+        FileOps.newFile(in: folder, completion: creationCompletion(in: folder, action: "New File"))
+    }
+
+    private func creationCompletion(in folder: ItemRef, action: String) -> (Result<ItemRef, Error>) -> Void {
+        { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(let ref):
@@ -847,7 +856,7 @@ final class PaneViewController: NSViewController, NSMenuDelegate {
                 } else {
                     self.content.revealNewItem(ref, in: folder)
                 }
-                self.registerNewFolderUndo(ref)
+                self.registerCreationUndo(ref, action: action)
             case .failure(let error):
                 self.showError(error)
             }
@@ -871,7 +880,7 @@ final class PaneViewController: NSViewController, NSMenuDelegate {
                 switch result {
                 case .success(let ref):
                     self.content.revealNewItem(ref, in: parent.ref)
-                    self.registerNewFolderUndo(ref)
+                    self.registerCreationUndo(ref, action: "New Folder")
                 case .failure(let error):
                     self.showError(error)
                 }
@@ -894,17 +903,17 @@ final class PaneViewController: NSViewController, NSMenuDelegate {
             FileOps.newFolder(in: parent.ref, named: name) { result in
                 guard let self else { return }
                 switch result {
-                case .success(let ref): self.registerNewFolderUndo(ref)
+                case .success(let ref): self.registerCreationUndo(ref, action: "New Folder")
                 case .failure(let error): self.showError(error)
                 }
             }
         }
     }
 
-    private func registerNewFolderUndo(_ ref: ItemRef) {
+    private func registerCreationUndo(_ ref: ItemRef, action: String) {
         guard let undo = view.window?.undoManager, case .local(let url) = ref else { return }
         undo.registerUndo(withTarget: self) { _ in FileOps.trash([url]) { _, _ in } }
-        undo.setActionName("New Folder")
+        undo.setActionName(action)
     }
 
     private func reloadThenRename(_ ref: ItemRef) {
@@ -1188,7 +1197,7 @@ final class PaneViewController: NSViewController, NSMenuDelegate {
         case #selector(goBack(_:)): return canGoBack
         case #selector(goForward(_:)): return canGoForward
         case #selector(goEnclosingFolder(_:)): return location.parent != nil
-        case #selector(newFolder(_:)): return targetFolder != nil && searchQuery == nil
+        case #selector(newFolder(_:)), #selector(newFile(_:)): return targetFolder != nil && searchQuery == nil
         case #selector(newSubfolder(_:)): return subfolderParent != nil
         case #selector(renameSelection(_:)): return modifiable.count == 1
         case #selector(moveToTrash(_:)):
@@ -1310,6 +1319,7 @@ final class PaneViewController: NSViewController, NSMenuDelegate {
         let menu = NSMenu()
         if location.isWritableFolder {
             menu.addItem(withTitle: "New Folder", action: #selector(newFolder(_:)), keyEquivalent: "")
+            menu.addItem(withTitle: "New File", action: #selector(newFile(_:)), keyEquivalent: "")
             menu.addItem(.separator())
         }
         menu.addItem(withTitle: "Get Info", action: #selector(getInfo(_:)), keyEquivalent: "")

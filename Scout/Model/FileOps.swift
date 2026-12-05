@@ -27,6 +27,24 @@ enum FileOps {
         }
     }
 
+    static func newFile(in folder: ItemRef, completion: @escaping (Result<ItemRef, Error>) -> Void) {
+        queue.async {
+            let name = FileService.uniqueName("untitled.txt", existing: FileService.existingNames(in: folder), isDirectory: false)
+            let target = folder.appending(name)
+            let result: Result<ItemRef, Error>
+            switch target {
+            case .local(let url):
+                result = Result {
+                    try Data().write(to: url, options: .withoutOverwriting)
+                    return settled(target)
+                }
+            case .remote(let host, let path):
+                result = remote(host, "set -C; [ ! -e \(shq(path)) ] && [ ! -L \(shq(path)) ] && : > \(shq(path))").map { target }
+            }
+            finish(result, changed: [folder], completion: completion)
+        }
+    }
+
     // MARK: Rename
 
     static func rename(_ item: ItemRef, to newName: String, completion: @escaping (Result<ItemRef, Error>) -> Void) {
